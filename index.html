@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="nl"><head><meta charset="utf-8">
+<title>Bloemen voor Louindi</title>
+<meta name="robots" content="noindex,nofollow">
+<meta property="og:title" content="Voor Louindi 🌹">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Figtree:wght@500&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{color-scheme:dark;background:#1c0711;color:#fff0e2;font:500 17px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;outline-offset:-4px;-webkit-tap-highlight-color:transparent}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+#say{position:fixed;left:16px;right:16px;bottom:5.5%;margin:0;text-align:center;font:700 clamp(25px,3.6vw,36px)/1.15 "Dancing Script",cursive;pointer-events:none;transition:opacity .6s;text-wrap:balance}
+#say.off{opacity:0}
+#say.dark{bottom:27%}
+@media(max-height:760px){#say{bottom:3%}}
+#snd{position:fixed;right:12px;top:12px;min-height:44px;padding:0 14px;border:0;background:none;color:#e9b9b4;font:inherit;font-size:14px;cursor:pointer}
+:focus-visible{outline:2px solid #ffcf9e}
+</style></head><body>
+<canvas id="c" tabindex="0" role="button" aria-label="Houd het lichtje vast en tik daarna op de rozen om ze te laten dansen"></canvas>
+<h1>Louindi</h1>
+<p id="say" class="dark" aria-live="polite">Louindi, houd het lichtje vast</p>
+<button id="snd" type="button">Geluid aan</button>
+<script>
+{
+const TAPS=7; // the tap after this many sets off every rose
+const cv=document.getElementById('c'),g=cv.getContext('2d'),say=document.getElementById('say'),snd=document.getElementById('snd');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,TAU=Math.PI*2;
+const cl=v=>Math.max(0,Math.min(1,v)),ease=v=>1-(1-cl(v))**3,io=v=>{v=cl(v);return v*v*(3-2*v)};
+let seed=5;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+// petal colours: deep, middle, edge
+const COL=[['#5c0620','#c01640','#f0486a'],['#8c1238','#ea5578','#ffabb8'],['#b9505c','#f7b3ae','#fff0e6'],['#430318','#93102f','#cf2a4a']];
+const N=14;let W,H,dpr,bg,glow,roses=[],stems=[],dots=[],bits=[],nameCv,nctx,cx,cy,R,tie,nameDone=0;
+let hold=0,holding=false,t0=0,open=false,last=0,found=0,finale=0,quiet=false,ac=null,order=[];
+
+/* a rose, drawn from its outer petals inwards; b = how open it is */
+function rose(c,pal,b){
+  const [a,m,z]=pal;[[1,6],[.86,6],[.7,5],[.55,5],[.4,4],[.27,3],[.15,2]].forEach(([s,n],k)=>{
+    const o=ease(b*1.9-(6-k)*.13);if(o<=0&&k<5)return;const r=s*(.32+.68*o);
+    for(let i=0;i<n;i++){c.save();c.rotate(i/n*TAU+k*.75);c.translate(0,-r*.42);
+      const w=r*(k<3?.62:.66),h=r*.58,q=c.createRadialGradient(0,r*.42,r*.08,0,r*.1,r*.78);
+      q.addColorStop(0,a);q.addColorStop(.55,m);q.addColorStop(1,z);
+      c.fillStyle=q;c.shadowColor='rgba(40,0,14,.5)';c.shadowBlur=9;
+      c.beginPath();c.moveTo(0,h*.95);c.bezierCurveTo(-w*1.15,h*.55,-w*1.1,-h*.95,-w*.2,-h*.98);c.quadraticCurveTo(0,-h*.88,w*.2,-h*.98);c.bezierCurveTo(w*1.1,-h*.95,w*1.15,h*.55,0,h*.95);c.fill();
+      c.shadowBlur=0;c.strokeStyle=z;c.globalAlpha=.55;c.lineWidth=.022;c.beginPath();c.moveTo(-w*.72,-h*.55);c.quadraticCurveTo(-w*.45,-h*.98,-w*.2,-h*.98);c.quadraticCurveTo(0,-h*.88,w*.2,-h*.98);c.quadraticCurveTo(w*.45,-h*.98,w*.72,-h*.55);c.stroke();c.restore()}
+  });
+  c.strokeStyle=a;c.lineWidth=.03;c.beginPath();for(let i=0;i<24;i++){const q=i*.42,d=.012+i*.0045;c.lineTo(Math.cos(q)*d,Math.sin(q)*d)}c.stroke();
+}
+const film=COL.map(p=>Array.from({length:N},(_,i)=>{const s=document.createElement('canvas');s.width=s.height=256;const c=s.getContext('2d');c.translate(128,128);c.scale(112,112);rose(c,p,(i+1)/N);return s}));
+const mini=COL.map((_,i)=>{const s=document.createElement('canvas');s.width=s.height=40;s.getContext('2d').drawImage(film[i][N-1],0,0,40,40);return s});
+const put=(c,s,x,y,r)=>c.drawImage(s,x-r,y-r,r*2,r*2);
+
+function leaf(c,x,y,a,l,f){c.save();c.translate(x,y);c.rotate(a);c.fillStyle=f;c.beginPath();c.moveTo(0,0);c.bezierCurveTo(-l*.42,-l*.3,-l*.28,-l*.8,0,-l);c.bezierCurveTo(l*.28,-l*.8,l*.42,-l*.3,0,0);c.fill();c.strokeStyle='rgba(200,225,170,.35)';c.lineWidth=1;c.beginPath();c.moveTo(0,0);c.lineTo(0,-l*.85);c.stroke();c.restore()}
+
+function setup(){
+  W=innerWidth;H=innerHeight;if(!W||!H)return;dpr=Math.min(devicePixelRatio||1,2);cv.width=W*dpr;cv.height=H*dpr;
+  cx=W/2;R=Math.min(W*.36,H*.185);cy=H*.485;tie=cy+R*1.38;
+  bg=document.createElement('canvas');bg.width=cv.width;bg.height=cv.height;let c=bg.getContext('2d');c.scale(dpr,dpr);
+  let q=c.createLinearGradient(0,0,0,H);q.addColorStop(0,'#16050e');q.addColorStop(.6,'#2c0a1a');q.addColorStop(1,'#430f22');c.fillStyle=q;c.fillRect(0,0,W,H);
+  seed=9;for(let i=0;i<26;i++){const x=rnd()*W,y=rnd()*H,r=8+rnd()*34;c.globalAlpha=.03+rnd()*.06;c.fillStyle=i%3?'#ff8f8a':'#ffd3a0';c.beginPath();c.arc(x,y,r,0,TAU);c.fill()}
+  c.globalAlpha=1;
+  glow=document.createElement('canvas');glow.width=glow.height=256;c=glow.getContext('2d');q=c.createRadialGradient(128,128,0,128,128,128);q.addColorStop(0,'rgba(255,170,140,.75)');q.addColorStop(.4,'rgba(226,70,96,.3)');q.addColorStop(1,'rgba(226,70,96,0)');c.fillStyle=q;c.fillRect(0,0,256,256);
+  // roses packed into a heart
+  roses=[];seed=12;const add=(x,y)=>{const d=Math.hypot(x,y);roses.push({x:x+rnd()*.03-.015,y:y+rnd()*.03-.015,r:.225+rnd()*.045,col:[0,1,2,0,3,1][Math.floor(rnd()*6)],d,delay:1.7+d*2.4+rnd()*.5,ph:rnd()*6,hit:-9})};
+  // evenly spaced along smaller and smaller heart outlines
+  for(const [k,n] of [[1,19],[.63,12],[.27,5]]){const p=[];let len=0;
+    for(let i=0;i<=400;i++){const a=i/400*TAU,x=Math.sin(a)**3*k,y=-(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))/16*k-.06*(1-k);if(i)len+=Math.hypot(x-p[i-1][0],y-p[i-1][1]);p.push([x,y,len])}
+    for(let j=0;j<n;j++){const q=p.find(v=>v[2]>=len*(j+.5)/n);add(q[0],q[1])}}
+  add(0,-.08);
+  roses.sort((a,b)=>b.d-a.d);
+  order=roses.map((_,i)=>i).sort((a,b)=>roses[a].d-roses[b].d);
+  // name
+  const o=document.createElement('canvas');o.width=Math.ceil(W);o.height=Math.ceil(H);c=o.getContext('2d',{willReadFrequently:true});
+  const font=n=>`700 ${n}px "Dancing Script", "Brush Script MT", cursive`,L=[...'Louindi'],sp=.075;c.font=font(100);
+  const fs=Math.min(Math.min(W*.86,760)/(c.measureText('Louindi').width/100+sp*6),H*.21),ny=H*.15;c.font=font(fs);c.textBaseline='middle';
+  const wd=L.map(l=>c.measureText(l).width);let lx=(W-wd.reduce((a,b)=>a+b,0)-sp*fs*6)/2;L.forEach((l,i)=>{c.fillText(l,lx,ny);lx+=wd[i]+sp*fs});
+  const px=c.getImageData(0,0,o.width,o.height).data,r=Math.max(2.5,fs*.034),gap=r*1.1,cell=new Map(),pts=[];dots=[];seed=3;
+  for(let y=0;y<o.height;y+=2)for(let x=0;x<o.width;x+=2)if(px[(y*o.width+x)*4+3]>150)pts.push([x,y,rnd()]);
+  pts.sort((a,b)=>a[2]-b[2]);
+  for(const [x,y] of pts){const i=Math.floor(x/gap),j=Math.floor(y/gap);let ok=true;
+    for(let a=-1;a<2&&ok;a++)for(let b=-1;b<2;b++){const p=cell.get((i+a)+','+(j+b));if(p&&Math.hypot(p[0]-x,p[1]-y)<gap){ok=false;break}}
+    if(ok){cell.set(i+','+j,[x,y]);const f=roses[Math.floor(rnd()*roses.length)];dots.push({x,y,r:r*(1+rnd()*.3),col:rnd()<.72?2:1,sx:cx+f.x*R,sy:cy+f.y*R,bend:(rnd()-.5)*W*.5,delay:6.6+x/W*2.2+rnd()*.7,done:false})}}
+  nameCv=document.createElement('canvas');nameCv.width=cv.width;nameCv.height=cv.height;nctx=nameCv.getContext('2d');nctx.scale(dpr,dpr);
+}
+function bouquet(t){
+  const k=ease((t-.1)/2),beat=still?1:1+.014*Math.max(0,Math.sin(t*2.6))**6+(finale?.03*Math.max(0,Math.sin(t*5))**4:0);
+  g.save();g.translate(cx,cy);g.scale(beat,beat);g.translate(-cx,-cy);
+  // stems meet at the ribbon and spread below it
+  g.lineCap='round';g.lineWidth=Math.max(2,R*.028);
+  roses.forEach((f,i)=>{if(i%2)return;const x=cx+f.x*R,y=cy+f.y*R;g.strokeStyle=i%4?'#3f6b41':'#2c5236';
+    g.beginPath();g.moveTo(cx-f.x*R*.36*k,tie+R*.42*k);g.lineTo(cx,tie);const mx=cx+f.x*R*.25,my=tie-R*.35;
+    g.quadraticCurveTo(cx+(mx-cx)*k,tie+(my-tie)*k,cx+(x-cx)*k*k,tie+(y-tie)*k*k);g.stroke()});
+  const lk=ease((t-1.3)/1.8);
+  if(lk>0){for(let i=0;i<30;i++){const a=i/30*TAU,X=Math.sin(a)**3,Y=-(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))/16;
+      const x=cx+X*R*1.1,y=cy+Y*R*1.1-R*.03;leaf(g,x,y,Math.atan2(x-cx,cy-y)+(i%2?.35:-.35),R*.33*lk,i%3?'#34603d':'#4f8450')}
+    for(const [s,p] of [[-1,.2],[1,.2],[-1,.42],[1,.42]])leaf(g,cx+s*R*.05,tie-R*p,s*1.05,R*.36*lk,p>.3?'#34603d':'#4f8450')}
+  for(const f of roses){const e=t-f.delay;if(e<=0)continue;const b=cl(e/2.2),h=t-f.hit,p=h<.9?1+.28*Math.sin(h/.9*Math.PI):1;
+    const x=cx+f.x*R,y=cy+f.y*R,rr=f.r*R*1.14*(.25+.75*ease(e/1.6))*p;
+    g.save();g.translate(x,y);g.rotate(f.ph+(still?0:Math.sin(t*.8+f.ph)*.04)-(1-ease(e/2.2))*1.1);put(g,film[f.col][Math.min(N-1,Math.floor(b*N))],0,0,rr);g.restore()}
+  // satin bow
+  const w=ease((t-3.4)/1)*R*.4;if(w>0){const q=g.createLinearGradient(cx-w,tie-w*.5,cx+w,tie+w*.6);q.addColorStop(0,'#fff0e2');q.addColorStop(.5,'#f3b7a8');q.addColorStop(1,'#d9868a');g.fillStyle=q;g.strokeStyle='#b55f6c';g.lineWidth=1.2;
+    for(const s of [-1,1]){g.beginPath();g.moveTo(cx,tie);g.bezierCurveTo(cx+s*w*.2,tie+w*.5,cx+s*w*.55,tie+w*1.1,cx+s*w*.75,tie+w*1.35);g.lineTo(cx+s*w*.4,tie+w*1.3);g.bezierCurveTo(cx+s*w*.3,tie+w*.9,cx+s*w*.05,tie+w*.5,cx,tie);g.fill();g.stroke();
+      g.beginPath();g.moveTo(cx,tie);g.bezierCurveTo(cx+s*w*.4,tie-w*.75,cx+s*w*1.25,tie-w*.7,cx+s*w*1.1,tie);g.bezierCurveTo(cx+s*w*1.2,tie+w*.5,cx+s*w*.4,tie+w*.4,cx,tie);g.fill();g.stroke()}
+    g.beginPath();g.ellipse(cx,tie,w*.19,w*.23,0,0,TAU);g.fill();g.stroke()}
+  g.restore();
+}
+function burst(x,y,n,v){if(still)return;for(let i=0;i<n;i++){const a=Math.random()*TAU,s=v*(.3+Math.random());bits.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-v*.3,life:0,max:1.6+Math.random()*2,a,r:4+Math.random()*5,c:['#ffabb8','#f0486a','#fff0e6','#ffcf9e'][i%4]})}if(bits.length>400)bits.splice(0,bits.length-400)}
+function petals(dt){bits=bits.filter(p=>(p.life+=dt)<p.max);for(const p of bits){p.vx*=.97;p.vy=p.vy*.97+38*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;g.save();g.translate(p.x,p.y);g.rotate(p.a+p.life*2);g.scale(1,.35+.6*Math.abs(Math.sin(p.life*3+p.a)));g.globalAlpha=cl((p.max-p.life)*1.4);g.fillStyle=p.c;g.beginPath();g.ellipse(0,0,p.r,p.r*.65,0,0,TAU);g.fill();g.restore()}}
+
+function tone(f,d=0,v=.09){if(quiet||!ac)return;const t=ac.currentTime+d;[[1,v],[2.01,v*.3],[4,v*.08]].forEach(([m,a])=>{const o=ac.createOscillator(),n=ac.createGain();o.frequency.value=f*m;n.gain.setValueAtTime(0,t);n.gain.linearRampToValueAtTime(a,t+.008);n.gain.exponentialRampToValueAtTime(.0001,t+1.9);o.connect(n).connect(ac.destination);o.start(t);o.stop(t+2)})}
+const hz=n=>440*2**((n-69)/12);
+const audio=()=>{try{ac=ac||new (self.AudioContext||self.webkitAudioContext)();ac.resume()}catch(e){}};
+const tune=()=>[60,67,72,76,74,72,67,64,65,72,77,81,79,77,72,69,67,74,79,83,81,79,76,72,84].forEach((n,i)=>tone(hz(n),.3+i*.42,.07));
+
+function words(s,cls){say.classList.add('off');setTimeout(()=>{say.textContent=s;say.className=cls||''},still?0:380)}
+function start(){if(open)return;open=true;holding=false;words('');t0=performance.now();audio();tune();burst(cx,cy,110,300)}
+function note(f){
+  if(finale)return burst(cx+f.x*R,cy+f.y*R,14,120);
+  const t=clock();f.hit=t;burst(cx+f.x*R,cy+f.y*R,18,130);tone(hz([72,76,79,84,81,79,88][found%7]));
+  if(found<TAPS)found++;
+  else{finale=t;[60,64,67,72,76,79,84].forEach((n,i)=>tone(hz(n),i*.12));roses.forEach((r,i)=>setTimeout(()=>{r.hit=clock();burst(cx+r.x*R,cy+r.y*R,8,190)},i*35))}
+}
+const clock=()=>open?(still?99:(performance.now()-t0)/1000):0;
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000||0);last=now;const t=clock();
+  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.drawImage(bg,0,0);g.scale(dpr,dpr);
+  if(!open){
+    hold=cl(hold+(holding?dt/1.9:-dt/1.2));const p=still?1:1+.12*Math.sin(now/420);
+    put(g,glow,cx,cy,(46+hold*R*1.9)*p);g.fillStyle='#fff0e2';g.beginPath();g.arc(cx,cy,(6+hold*13)*p,0,TAU);g.fill();
+    g.strokeStyle='#ffcf9e';g.lineWidth=2.5;g.lineCap='round';g.globalAlpha=.25;g.beginPath();g.arc(cx,cy,44,0,TAU);g.stroke();g.globalAlpha=1;if(hold>0){g.beginPath();g.arc(cx,cy,44,-TAU/4,-TAU/4+TAU*hold);g.stroke()}
+    if(!still)for(let i=0;i<14;i++){const u=(now/2600+i/14)%1,a=i*2.4+u,d=(1-u)*R*1.5;g.globalAlpha=u*(.35+hold*.6);g.fillStyle='#ffcf9e';g.beginPath();g.arc(cx+Math.cos(a)*d,cy+Math.sin(a)*d,1.8,0,TAU);g.fill()}
+    if(hold>=1)start();
+  }else{
+    g.globalAlpha=.85;put(g,glow,cx,cy,R*2.3);g.globalAlpha=1;
+    bouquet(t);
+    for(const d of dots)if(!d.done&&t>d.delay+1.5){put(nctx,mini[d.col],d.x,d.y,d.r*1.14);d.done=true}
+    g.setTransform(1,0,0,1,0,0);g.drawImage(nameCv,0,0);g.scale(dpr,dpr);
+    for(const d of dots)if(!d.done&&t>d.delay){const u=io((t-d.delay)/1.5);put(g,mini[d.col],d.sx+(d.x-d.sx)*u+Math.sin(u*Math.PI)*d.bend,d.sy+(d.y-d.sy)*u,d.r*1.14*(1+Math.sin(u*Math.PI)*.9))}
+    if(!still&&Math.random()<dt*(finale?16:2.2))bits.push({x:Math.random()*W,y:-10,vx:Math.random()*40-20,vy:60,life:0,max:9,a:Math.random()*6,r:4+Math.random()*4,c:['#ffabb8','#f0486a','#fff0e6'][Math.floor(Math.random()*3)]});
+    if(t<.7&&!still){g.globalAlpha=(1-t/.7)*.8;g.fillStyle='#fff0e2';g.fillRect(0,0,W,H);g.globalAlpha=1}
+  }
+  petals(dt);requestAnimationFrame(frame);
+}
+cv.addEventListener('pointerdown',e=>{
+  if(!open){holding=true;audio();try{cv.setPointerCapture(e.pointerId)}catch(_){ }return}
+  if(clock()<6)return;
+  let best=null,bd=R*.3;for(const f of roses){const d=Math.hypot(e.clientX-cx-f.x*R,e.clientY-cy-f.y*R);if(d<bd){bd=d;best=f}}
+  if(best)note(best);else burst(e.clientX,e.clientY,8,90)});
+for(const n of ['pointerup','pointercancel'])cv.addEventListener(n,()=>{if(holding&&!open&&hold<1)words('Nog even vasthouden, Louindi','dark');holding=false});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&!e.repeat){e.preventDefault();if(!open)start();else if(clock()>6)note(roses[order[found%order.length]])}});
+snd.addEventListener('click',()=>{quiet=!quiet;snd.textContent=quiet?'Geluid uit':'Geluid aan';if(ac)quiet?ac.suspend():ac.resume()});
+let first=true;const begin=()=>{if(!first)return;first=false;setup();requestAnimationFrame(frame);let rs;addEventListener('resize',()=>{clearTimeout(rs);rs=setTimeout(setup,150)})};
+document.fonts.load('700 100px "Dancing Script"','Louindi').then(begin,begin);setTimeout(begin,2500);
+}
+</script></body></html>
